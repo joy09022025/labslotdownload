@@ -1,0 +1,473 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Student Strength Viewer</title>
+
+<!-- XLSX -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
+<!-- jsPDF -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+<!-- AutoTable -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+
+<style>
+
+body{
+    font-family:Arial, sans-serif;
+    background:#f2f2f2;
+    margin:20px;
+}
+
+.container{
+    background:white;
+    padding:20px;
+    border-radius:10px;
+    box-shadow:0 0 10px rgba(0,0,0,0.1);
+}
+
+h2{
+    text-align:center;
+    color:#333;
+}
+
+label{
+    font-weight:bold;
+}
+
+input, select, button{
+    width:100%;
+    padding:10px;
+    margin-top:10px;
+    margin-bottom:15px;
+    border-radius:5px;
+    border:1px solid #ccc;
+    font-size:16px;
+}
+
+button{
+    background:#007bff;
+    color:white;
+    border:none;
+    cursor:pointer;
+}
+
+button:hover{
+    background:#0056b3;
+}
+
+.summary{
+    background:#eef5ff;
+    padding:15px;
+    border-radius:8px;
+    margin-top:20px;
+    font-size:18px;
+    font-weight:bold;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    margin-top:20px;
+}
+
+table, th, td{
+    border:1px solid #ccc;
+}
+
+th{
+    background:#007bff;
+    color:white;
+    padding:10px;
+}
+
+td{
+    padding:8px;
+}
+
+tr:nth-child(even){
+    background:#f9f9f9;
+}
+
+.subject-title{
+    margin-top:20px;
+    font-size:22px;
+    font-weight:bold;
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+    <h2>Student Strength Viewer</h2>
+
+    <input type="file" id="excelFile" accept=".xlsx,.xls">
+
+    <label>Select Class</label>
+    <select id="classDropdown">
+        <option value="">-- Select Class --</option>
+    </select>
+
+    <label>Select Batch</label>
+    <select id="batchDropdown">
+        <option value="">-- Select Batch --</option>
+    </select>
+
+    <label>Select Subject</label>
+    <select id="subjectDropdown">
+        <option value="">-- Select Subject --</option>
+    </select>
+
+    <button onclick="downloadPDF()">Download PDF</button>
+
+    <div id="summary"></div>
+
+    <div id="tableContainer"></div>
+
+</div>
+
+<script>
+
+let allStudents = [];
+
+document.getElementById('excelFile').addEventListener('change', handleFile);
+
+function handleFile(e){
+
+    const file = e.target.files[0];
+
+    if(!file){
+        return;
+    }
+
+    const reader = new FileReader();
+
+    reader.onload = function(event){
+
+        const data = new Uint8Array(event.target.result);
+
+        const workbook = XLSX.read(data, {type:'array'});
+
+        const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+
+        const rows = XLSX.utils.sheet_to_json(firstSheet, {header:1});
+
+        processData(rows);
+    };
+
+    reader.readAsArrayBuffer(file);
+}
+
+function processData(rows){
+
+    allStudents = [];
+
+    let currentSubject = "";
+
+    for(let i=0; i<rows.length; i++){
+
+        const row = rows[i];
+
+        if(row[0] && String(row[0]).includes('Student strength for')){
+
+            const match = String(row[0]).match(/\[(.*?)\]/);
+
+            currentSubject = match ? match[1] : row[0];
+        }
+
+        else if(typeof row[0] === 'number'){
+
+            allStudents.push({
+
+                subject: currentSubject,
+                sno: row[0],
+                reg: row[1],
+                name: row[2],
+                className: row[3],
+                batch: row[4]
+            });
+        }
+    }
+
+    loadClassDropdown();
+}
+
+function loadClassDropdown(){
+
+    const classDropdown = document.getElementById('classDropdown');
+
+    const uniqueClasses = [...new Set(allStudents.map(s => s.className))];
+
+    classDropdown.innerHTML = '<option value="">-- Select Class --</option>';
+
+    uniqueClasses.forEach(className => {
+
+        const option = document.createElement('option');
+
+        option.value = className;
+
+        option.textContent = className;
+
+        classDropdown.appendChild(option);
+    });
+}
+
+document.getElementById('classDropdown').addEventListener('change', function(){
+
+    loadBatchDropdown(this.value);
+
+    document.getElementById('subjectDropdown').innerHTML =
+    '<option value="">-- Select Subject --</option>';
+
+    clearData();
+});
+
+function loadBatchDropdown(selectedClass){
+
+    const batchDropdown = document.getElementById('batchDropdown');
+
+    const filtered = allStudents.filter(student =>
+        student.className === selectedClass
+    );
+
+    const uniqueBatches = [...new Set(filtered.map(s => s.batch))];
+
+    batchDropdown.innerHTML = '<option value="">-- Select Batch --</option>';
+
+    uniqueBatches.forEach(batch => {
+
+        const option = document.createElement('option');
+
+        option.value = batch;
+
+        option.textContent = batch;
+
+        batchDropdown.appendChild(option);
+    });
+}
+
+document.getElementById('batchDropdown').addEventListener('change', function(){
+
+    const selectedClass = document.getElementById('classDropdown').value;
+
+    loadSubjectDropdown(selectedClass, this.value);
+
+    clearData();
+});
+
+function loadSubjectDropdown(selectedClass, selectedBatch){
+
+    const subjectDropdown = document.getElementById('subjectDropdown');
+
+    const filtered = allStudents.filter(student =>
+
+        student.className === selectedClass &&
+        student.batch === selectedBatch
+    );
+
+    const uniqueSubjects = [...new Set(filtered.map(s => s.subject))];
+
+    subjectDropdown.innerHTML = '<option value="">-- Select Subject --</option>';
+
+    uniqueSubjects.forEach(subject => {
+
+        const option = document.createElement('option');
+
+        option.value = subject;
+
+        option.textContent = subject;
+
+        subjectDropdown.appendChild(option);
+    });
+}
+
+document.getElementById('subjectDropdown').addEventListener('change', function(){
+
+    displayStudents();
+});
+
+function displayStudents(){
+
+    const selectedClass = document.getElementById('classDropdown').value;
+
+    const selectedBatch = document.getElementById('batchDropdown').value;
+
+    const selectedSubject = document.getElementById('subjectDropdown').value;
+
+    const container = document.getElementById('tableContainer');
+
+    const summary = document.getElementById('summary');
+
+    if(!selectedClass || !selectedBatch || !selectedSubject){
+
+        clearData();
+
+        return;
+    }
+
+    const filteredStudents = allStudents.filter(student =>
+
+        student.className === selectedClass &&
+        student.batch === selectedBatch &&
+        student.subject === selectedSubject
+    );
+
+    summary.innerHTML = `
+
+        <div class="summary">
+
+            Class : ${selectedClass}
+            <br><br>
+
+            Batch : ${selectedBatch}
+            <br><br>
+
+            Subject : ${selectedSubject}
+            <br><br>
+
+            Total Students : ${filteredStudents.length}
+
+        </div>
+    `;
+
+    let html = `
+
+        <div class="subject-title">
+
+            Student Details
+
+        </div>
+
+        <table id="studentTable">
+
+            <thead>
+
+                <tr>
+
+                    <th>S.No</th>
+                    <th>Register Number</th>
+                    <th>Name of the Student</th>
+                    <th>Class</th>
+                    <th>Batch</th>
+
+                </tr>
+
+            </thead>
+
+            <tbody>
+    `;
+
+    filteredStudents.forEach(student => {
+
+        html += `
+
+            <tr>
+
+                <td>${student.sno}</td>
+                <td>${student.reg}</td>
+                <td>${student.name}</td>
+                <td>${student.className}</td>
+                <td>${student.batch}</td>
+
+            </tr>
+        `;
+    });
+
+    html += `
+
+            </tbody>
+
+        </table>
+    `;
+
+    container.innerHTML = html;
+}
+
+function clearData(){
+
+    document.getElementById('summary').innerHTML = "";
+
+    document.getElementById('tableContainer').innerHTML = "";
+}
+
+function downloadPDF(){
+
+    const selectedClass = document.getElementById('classDropdown').value;
+
+    const selectedBatch = document.getElementById('batchDropdown').value;
+
+    const selectedSubject = document.getElementById('subjectDropdown').value;
+
+    if(!selectedClass || !selectedBatch || !selectedSubject){
+
+        alert("Please select Class, Batch and Subject");
+
+        return;
+    }
+
+    const filteredStudents = allStudents.filter(student =>
+
+        student.className === selectedClass &&
+        student.batch === selectedBatch &&
+        student.subject === selectedSubject
+    );
+
+    const { jsPDF } = window.jspdf;
+
+    const doc = new jsPDF('landscape');
+
+    doc.setFontSize(16);
+
+    doc.text("Student Strength Report", 14, 15);
+
+    doc.setFontSize(12);
+
+    doc.text("Class : " + selectedClass, 14, 30);
+
+    doc.text("Batch : " + selectedBatch, 14, 40);
+
+    doc.text("Subject : " + selectedSubject, 14, 50);
+
+    doc.text("Total Students : " + filteredStudents.length, 14, 60);
+
+    const tableData = filteredStudents.map(student => [
+
+        student.sno,
+        student.reg,
+        student.name,
+        student.className,
+        student.batch
+    ]);
+
+    doc.autoTable({
+
+        startY:70,
+
+        head:[[
+            'S.No',
+            'Register Number',
+            'Name of the Student',
+            'Class',
+            'Batch'
+        ]],
+
+        body:tableData
+    });
+
+    doc.save(selectedSubject + "_Student_Report.pdf");
+}
+
+</script>
+
+</body>
+
+</html>
